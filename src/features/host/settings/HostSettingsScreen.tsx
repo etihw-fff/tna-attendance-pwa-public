@@ -98,9 +98,7 @@ export function HostSettingsScreen({
           />
         ) : null}
 
-        {settingsSection === 'menu' ? (
-          <PasskeyEnrollment approver="Admin" />
-        ) : null}
+        {settingsSection === 'menu' ? <PasskeyEnrollment /> : null}
 
         {settingsSection === 'basic' ? (
           <HostBasicSettingsForm

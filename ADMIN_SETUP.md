@@ -222,7 +222,7 @@ Write APIs reject explicitly invalid values instead of silently replacing them w
 
 ## Authentication/session notes
 
-- User and Host passkeys are optional. Host authorizes User enrollment with fresh Host PIN verification; Admin authorizes Host enrollment with fresh Password + TOTP verification. See [docs/passkeys.md](./docs/passkeys.md) for issuance, revocation and deployment. Admin login remains Password + TOTP.
+- User and Host passkeys are optional. Enrollment requires an active session, not administrator approval. Host can revoke User passkeys and Admin can revoke Host passkeys with the existing sensitive-operation verification. See [docs/passkeys.md](./docs/passkeys.md) for enrollment, revocation and deployment. Admin login remains Password + TOTP.
 
 - User/Host authentication uses the HttpOnly `tna_session` cookie. Browser JavaScript does not persist or send the bearer session token.
 - Unsafe User/Host requests require the separate CSRF token associated with the session. `/api/auth/me` is the bootstrap endpoint used after reload/PWA restart.

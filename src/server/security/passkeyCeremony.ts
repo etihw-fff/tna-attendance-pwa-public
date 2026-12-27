@@ -24,7 +24,8 @@ import {
   readPasskeyConfiguration,
 } from './passkeyChallenge';
 import {
-  assertPasskeyGrant,
+  assertPasskeyAccountActive,
+  consumePasskeyAuthentication,
   passkeyUserHandle,
   readPasskeyCredential,
   readPasskeyCredentialIds,
@@ -32,7 +33,6 @@ import {
 } from './passkeyStore';
 import type { PasskeyAccount } from './passkeyStore';
 import { createVerifiedPasskeySession } from './loginSession';
-import { hashToken } from './session';
 import { writeSecurityEvent } from './securityEvents';
 
 const COOKIE = 'tna_passkey_challenge';
@@ -63,7 +63,7 @@ export const clearPasskeyChallengeCookie = () => challengeCookie('', 0);
 const readChallenge = (
   req: ApiRequest,
   config: Config,
-  purpose: 'registration' | 'authentication',
+  purpose: 'registration' | 'authentication' | 'confirmation',
 ) => readPasskeyChallenge(parseCookies(req)[COOKIE] || '', config, purpose);
 
 const accountForSession = (session: AuthSessionSnapshot): PasskeyAccount => ({
@@ -77,12 +77,10 @@ export const beginPasskeyRegistration = async (
   db: DbClient,
   req: ApiRequest,
   session: AuthSessionSnapshot,
-  grant: string,
 ) => {
   const config = requirePasskeyOrigin(req);
   const account = accountForSession(session);
-  const grantHash = hashToken(grant);
-  await assertPasskeyGrant(db, account, grantHash);
+  await assertActiveSessionActor(db, session);
   const table = account.actorType === 'host' ? 'hosts' : 'users';
   const identity = (
     await db.execute({
@@ -113,7 +111,6 @@ export const beginPasskeyRegistration = async (
     companyGenerationId: account.companyGenerationId,
     actorType: account.actorType,
     actorId: account.actorId,
-    grantHash,
   });
   const handle = passkeyUserHandle(account);
   const options = await generateRegistrationOptions({
@@ -156,7 +153,6 @@ export const finishPasskeyRegistration = async (
   ) {
     throw invalid();
   }
-  await assertPasskeyGrant(db, account, scope.grantHash);
   const verification = await verifyRegistrationResponse({
     response,
     expectedChallenge: challenge.challenge,
@@ -174,7 +170,7 @@ export const finishPasskeyRegistration = async (
     async (tx) => {
       await assertActiveSessionActor(tx, session);
       if (challenge.expiresAt <= Date.now()) throw invalid();
-      await registerPasskeyCredential(tx, account, scope.grantHash, {
+      await registerPasskeyCredential(tx, account, challenge, {
         id: credential.id,
         publicKey: Buffer.from(credential.publicKey).toString('base64url'),
         counter: credential.counter,
@@ -187,6 +183,107 @@ export const finishPasskeyRegistration = async (
         action: 'auth.passkey.register',
         outcome: 'success',
       });
+    },
+    { expectedCompanyGenerationId: account.companyGenerationId },
+  );
+};
+
+// Restore the local UI hint for an already registered or synced passkey.
+// This ceremony never replaces the logged-in session or changes accounts.
+export const beginPasskeyConfirmation = async (
+  db: DbClient,
+  req: ApiRequest,
+  session: AuthSessionSnapshot,
+) => {
+  const config = requirePasskeyOrigin(req);
+  await assertActiveSessionActor(db, session);
+  const account = accountForSession(session);
+  await assertPasskeyAccountActive(db, account);
+  const ids = await readPasskeyCredentialIds(db, account);
+  if (!ids.length) {
+    throw new ApiError(
+      404,
+      '登録済みのパスキーがありません',
+      'passkey_not_registered',
+    );
+  }
+  const challenge = createPasskeyChallenge(config, {
+    purpose: 'confirmation',
+    sessionId: session.id,
+    companyGenerationId: account.companyGenerationId,
+    actorType: account.actorType,
+    actorId: account.actorId,
+  });
+  const options = await generateAuthenticationOptions({
+    rpID: config.rpID,
+    challenge: decode(challenge.challenge),
+    timeout: 120_000,
+    userVerification: 'required',
+    allowCredentials: ids.map((id) => ({ id })),
+  });
+  if (options.challenge !== challenge.challenge)
+    throw new Error('Challenge encoding mismatch');
+  return { options, cookie: challengeCookie(challenge.envelope) };
+};
+
+export const finishPasskeyConfirmation = async (
+  db: DbClient,
+  req: ApiRequest,
+  session: AuthSessionSnapshot,
+  response: AuthenticationResponseJSON,
+): Promise<void> => {
+  const config = requirePasskeyOrigin(req);
+  const account = accountForSession(session);
+  const challenge = readChallenge(req, config, 'confirmation');
+  const scope = challenge.scope;
+  if (
+    scope.purpose !== 'confirmation' ||
+    scope.sessionId !== session.id ||
+    scope.companyGenerationId !== account.companyGenerationId ||
+    scope.actorType !== account.actorType ||
+    scope.actorId !== account.actorId ||
+    response.id !== response.rawId
+  ) {
+    throw invalid();
+  }
+  const credential = await readPasskeyCredential(db, response.id);
+  if (
+    !credential ||
+    credential.companyId !== account.companyId ||
+    credential.companyGenerationId !== account.companyGenerationId ||
+    credential.actorType !== account.actorType ||
+    credential.actorId !== account.actorId ||
+    (response.response.userHandle !== undefined &&
+      response.response.userHandle !== credential.userHandle)
+  ) {
+    throw invalid();
+  }
+  const verification = await verifyAuthenticationResponse({
+    response,
+    expectedChallenge: challenge.challenge,
+    expectedOrigin: config.origin,
+    expectedRPID: config.rpID,
+    requireUserVerification: true,
+    credential: {
+      id: credential.id,
+      publicKey: decode(credential.publicKey),
+      counter: credential.counter,
+    },
+  }).catch(() => {
+    throw invalid();
+  });
+  if (!verification.verified) throw invalid();
+  await runManagementCompanyWriteTransaction(
+    db,
+    account.companyId,
+    async (tx) => {
+      await assertActiveSessionActor(tx, session);
+      await consumePasskeyAuthentication(
+        tx,
+        credential,
+        challenge,
+        verification.authenticationInfo.newCounter,
+      );
     },
     { expectedCompanyGenerationId: account.companyGenerationId },
   );

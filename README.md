@@ -13,14 +13,14 @@ Next.jsで構築した勤怠管理PWAです。
   - 会社設定に基づく締め日・休憩・丸め・深夜/時間外設定の反映
 - Host
   - Userの作成・更新・無効化
-  - User PIN管理・パスキーの登録許可と取り消し
+  - User PIN管理・パスキーの取り消し
   - Host自身のパスキー認証
   - 会社の基本設定、締め日、勤怠丸め、休憩、時間外設定
   - 月次勤怠の確認
 - Admin
   - 会社の作成・停止・再開・置換・完全削除
   - Admin Password + TOTP MFA
-  - Hostのパスキー登録許可と取り消し
+  - Hostのパスキー取り消し
   - Recovery Code、Session、Security Event管理
   - 失敗・中断した管理操作のRecovery
 - Internal API
@@ -151,7 +151,7 @@ npm run dev
 
 ## パスキー認証
 
-User・Hostは、管理者の登録許可を受けた後に、対応端末でパスキーを登録できます。登録後は端末の本人確認でログインでき、従来のPIN認証も利用できます。Admin自身の認証はPassword + TOTP MFAを維持します。
+User・Hostは、有効なログインセッションがあれば、追加のPIN入力や管理者の承認なしに対応端末でパスキーを登録できます。登録後は端末の本人確認でログインでき、従来のPIN認証も利用できます。Admin自身の認証はPassword + TOTP MFAを維持します。
 
 パスキーを有効にするには、Management DBへの追加スキーマ適用と、実際のHTTPS Originに対応する`PASSKEY_ORIGIN`の設定が必要です。既存運用環境への適用順序・取り消し方法・検証範囲は[docs/passkeys.md](./docs/passkeys.md)を参照してください。
 
@@ -215,7 +215,7 @@ destructiveなDB resetや運用Recoveryを行う場合は、READMEだけで判�
 - [ADMIN_SETUP.md](./ADMIN_SETUP.md) — Admin認証、MFA、Recovery Code、Internal API
 - [OPS_RECOVERY.md](./OPS_RECOVERY.md) — 中断・失敗した運用処理のRecovery
 - [docs/technology-stack.md](./docs/technology-stack.md) — 現行技術選定と責務分離
-- [docs/passkeys.md](./docs/passkeys.md) — User・Hostのパスキー認証、登録許可、展開手順
+- [docs/passkeys.md](./docs/passkeys.md) — User・Hostのパスキー認証、登録・失効・展開手順
 - [docs/testing.md](./docs/testing.md) — テスト/validation/CI方針
 - [.env.local.example](./.env.local.example) — 環境変数template
 

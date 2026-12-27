@@ -6,20 +6,16 @@ import type { AuthSessionSnapshot } from './auth';
 import { consumeHostSensitiveVerification } from './hostSensitiveVerification';
 import {
   assertPasskeyAccountActive,
-  issuePasskeyGrant,
   revokeActorPasskeys,
 } from './passkeyStore';
 import type { PasskeyAccount } from './passkeyStore';
 import { writeSecurityEvent } from './securityEvents';
 import { revokeActorSessions } from './session';
 
-type Action = 'issue' | 'revoke';
-
 export const manageUserPasskeys = async (
   db: DbClient,
   session: AuthSessionSnapshot,
   userId: string,
-  action: Action,
 ) =>
   runManagementCompanyWriteTransaction(
     db,
@@ -41,22 +37,17 @@ export const manageUserPasskeys = async (
         actorId: userId,
       };
       await assertPasskeyAccountActive(tx, account);
-      const grant =
-        action === 'issue' ? await issuePasskeyGrant(tx, account) : null;
-      if (action === 'revoke') {
-        await revokeActorPasskeys(tx, account);
-        await revokeActorSessions(tx, account);
-      }
+      await revokeActorPasskeys(tx, account);
+      await revokeActorSessions(tx, account);
       await writeSecurityEvent(tx, {
         companyId: account.companyId,
         companyGenerationId: account.companyGenerationId,
         actorType: 'host',
         actorId: session.actor_id,
-        action: 'auth.passkey.' + action,
+        action: 'auth.passkey.revoke',
         outcome: 'success',
         details: { targetActorType: 'user', targetActorId: userId },
       });
-      return grant;
     },
     { expectedCompanyGenerationId: session.company_generation_id },
   );
@@ -65,7 +56,6 @@ export const manageUserPasskeys = async (
 export const manageHostPasskeys = async (
   db: DbClient,
   target: { companyId: string; companyGenerationId: string; hostId: string },
-  action: Action,
 ) =>
   runManagementCompanyWriteTransaction(
     db,
@@ -78,21 +68,16 @@ export const manageHostPasskeys = async (
         actorId: target.hostId,
       };
       await assertPasskeyAccountActive(tx, account);
-      const grant =
-        action === 'issue' ? await issuePasskeyGrant(tx, account) : null;
-      if (action === 'revoke') {
-        await revokeActorPasskeys(tx, account);
-        await revokeActorSessions(tx, account);
-      }
+      await revokeActorPasskeys(tx, account);
+      await revokeActorSessions(tx, account);
       await writeSecurityEvent(tx, {
         companyId: account.companyId,
         companyGenerationId: account.companyGenerationId,
         actorType: 'admin',
-        action: 'auth.passkey.' + action,
+        action: 'auth.passkey.revoke',
         outcome: 'success',
         details: { targetActorType: 'host', targetActorId: target.hostId },
       });
-      return grant;
     },
     { expectedCompanyGenerationId: target.companyGenerationId },
   );

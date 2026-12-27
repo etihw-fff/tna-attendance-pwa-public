@@ -117,7 +117,7 @@ export function UserHome({
             onSelectHistoryForEdit: openRecordForEdit,
           }}
         />
-        <PasskeyEnrollment approver="Host" />
+        <PasskeyEnrollment />
       </main>
       <FloatingSheetTrigger
         role="user"

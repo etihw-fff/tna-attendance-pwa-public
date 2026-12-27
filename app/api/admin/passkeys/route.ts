@@ -35,14 +35,10 @@ export const POST = createApiRoute(async (req, res) => {
   );
   await assertAdminSessionCurrent(adminDb, session);
   await assertAdminOperationVerificationCurrent(adminDb, verification);
-  const grant = await manageHostPasskeys(
-    getManagementDb(),
-    {
-      companyId: body.companyId,
-      companyGenerationId: body.companyGenerationId,
-      hostId: body.hostId,
-    },
-    body.action,
-  );
-  sendJson(res, 200, { ok: true, grant });
+  await manageHostPasskeys(getManagementDb(), {
+    companyId: body.companyId,
+    companyGenerationId: body.companyGenerationId,
+    hostId: body.hostId,
+  });
+  sendJson(res, 200, { ok: true });
 });

@@ -8,18 +8,21 @@ const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const opaqueTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 const actorTypeSchema = z.enum(['user', 'host']);
 const identifierSchema = z.string().min(1).max(200);
+const sessionScope = {
+  sessionId: identifierSchema,
+  companyGenerationId: identifierSchema,
+  actorType: actorTypeSchema,
+  actorId: identifierSchema,
+};
 const scopeSchema = z.discriminatedUnion('purpose', [
   z.object({ purpose: z.literal('authentication') }).strict(),
   z
     .object({
       purpose: z.literal('registration'),
-      sessionId: identifierSchema,
-      companyGenerationId: identifierSchema,
-      actorType: actorTypeSchema,
-      actorId: identifierSchema,
-      grantHash: z.string().regex(/^[a-f0-9]{64}$/u),
+      ...sessionScope,
     })
     .strict(),
+  z.object({ purpose: z.literal('confirmation'), ...sessionScope }).strict(),
 ]);
 const challengeSchema = z
   .object({

@@ -4,7 +4,11 @@ import {
   startRegistration,
 } from '@simplewebauthn/browser';
 import { z } from 'zod';
-import { requestJson } from './core';
+import { ClientApiError, requestJson } from './core';
+import {
+  forgetLocalPasskey,
+  rememberLocalPasskey,
+} from '../../features/auth/localPasskeys';
 import { isSimpleSuccessResponse } from './responseValidation';
 import { authSessionResponseSchema } from './schemas';
 import type { ApiObject, AuthSessionResponse } from './types';
@@ -110,17 +114,29 @@ export const loginWithPasskey = async (): Promise<AuthSessionResponse> => {
   const response = await runDeviceVerification(() =>
     startAuthentication({ optionsJSON: options }),
   );
-  return requestJson(
-    '/api/auth/passkey/login/verify',
-    { method: 'POST', body: response, suppressSessionInvalid: true },
-    isAuthSession,
-  );
+  try {
+    const result = await requestJson(
+      '/api/auth/passkey/login/verify',
+      { method: 'POST', body: response, suppressSessionInvalid: true },
+      isAuthSession,
+    );
+    rememberLocalPasskey(response.id);
+    return result;
+  } catch (error) {
+    if (
+      error instanceof ClientApiError &&
+      ['passkey_invalid', 'passkey_account_invalid'].includes(error.code)
+    ) {
+      forgetLocalPasskey(response.id);
+    }
+    throw error;
+  }
 };
 
-export const registerPasskey = async (grant: string): Promise<void> => {
+export const registerPasskey = async (): Promise<void> => {
   const { options } = await requestJson(
     '/api/auth/passkey/register/options',
-    { method: 'POST', body: { grant } },
+    { method: 'POST' },
     isRegistrationOptions,
   );
   const response = await runDeviceVerification(() =>
@@ -131,38 +147,42 @@ export const registerPasskey = async (grant: string): Promise<void> => {
     { method: 'POST', body: response },
     isSimpleSuccessResponse,
   );
+  rememberLocalPasskey(response.id);
 };
 
-const managementResponseSchema = z
-  .object({
-    ok: z.literal(true),
-    grant: z
-      .object({
-        token: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
-        expiresAt: z.number().int().positive(),
-      })
-      .strict()
-      .nullable(),
-  })
+const registeredSchema = z
+  .object({ ok: z.literal(true), registered: z.boolean() })
   .strict();
 
-export type PasskeyManagementResponse = z.infer<
-  typeof managementResponseSchema
->;
-export const isPasskeyManagementResponse = (
-  payload: ApiObject,
-): payload is ApiObject & PasskeyManagementResponse =>
-  managementResponseSchema.safeParse(payload).success;
-
-export const manageUserPasskeys = (
-  userId: string,
-  action: 'issue' | 'revoke',
-): Promise<PasskeyManagementResponse> =>
-  requestJson(
-    '/api/host/passkeys',
-    {
-      method: 'POST',
-      body: { userId, action },
-    },
-    isPasskeyManagementResponse,
+export const fetchAccountPasskeyRegistration = async (): Promise<boolean> => {
+  const result = await requestJson(
+    '/api/auth/passkey/registered',
+    { method: 'POST' },
+    (payload): payload is ApiObject & z.infer<typeof registeredSchema> =>
+      registeredSchema.safeParse(payload).success,
   );
+  return result.registered;
+};
+
+export const confirmExistingPasskey = async (): Promise<void> => {
+  const { options } = await requestJson(
+    '/api/auth/passkey/confirm/options',
+    { method: 'POST' },
+    isAuthenticationOptions,
+  );
+  const response = await runDeviceVerification(() =>
+    startAuthentication({ optionsJSON: options }),
+  );
+  await requestJson(
+    '/api/auth/passkey/confirm/verify',
+    { method: 'POST', body: response },
+    isSimpleSuccessResponse,
+  );
+  rememberLocalPasskey(response.id);
+};
+
+export const revokeUserPasskeys = (userId: string): Promise<ApiObject> =>
+  requestJson('/api/host/passkeys', {
+    method: 'POST',
+    body: { userId, action: 'revoke' },
+  });

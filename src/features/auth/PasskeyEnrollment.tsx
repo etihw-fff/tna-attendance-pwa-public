@@ -1,35 +1,56 @@
-import { useRef, useState } from 'react';
-import { registerPasskey } from '../../client/api/passkey';
-import { Field, Input, GhostButton, Card } from '../../components/ui';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  confirmExistingPasskey,
+  fetchAccountPasskeyRegistration,
+  registerPasskey,
+} from '../../client/api/passkey';
+import { hasLocalPasskey, subscribeLocalPasskeys } from './localPasskeys';
+import { GhostButton, Card } from '../../components/ui';
 import {
   plainStatusErrorClass,
   softNoticeClass,
 } from '../../components/layoutClassNames';
 import { usePasskeyAvailability } from './usePasskeyAvailability';
 
-export function PasskeyEnrollment({
-  approver,
-}: {
-  approver: 'Host' | 'Admin';
-}) {
+export function PasskeyEnrollment() {
   const available = usePasskeyAvailability();
-  const [grant, setGrant] = useState('');
+  const localRegistered = useSyncExternalStore(
+    subscribeLocalPasskeys,
+    hasLocalPasskey,
+    () => false,
+  );
+  const [accountRegistered, setAccountRegistered] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const pendingRef = useRef(false);
 
+  useEffect(() => {
+    if (!available || localRegistered) return;
+    let active = true;
+    void fetchAccountPasskeyRegistration()
+      .then((registered) => {
+        if (active) setAccountRegistered(registered);
+      })
+      .catch(() => {
+        // Registration and PIN login remain available.
+      });
+    return () => {
+      active = false;
+    };
+  }, [available, localRegistered]);
+
   if (!available) return null;
 
-  const submit = async () => {
+  const submit = async (confirm = false) => {
     if (pendingRef.current) return;
     pendingRef.current = true;
     setPending(true);
     setError('');
     setSuccess(false);
     try {
-      await registerPasskey(grant.trim());
-      setGrant('');
+      if (confirm) await confirmExistingPasskey();
+      else await registerPasskey();
       setSuccess(true);
     } catch (reason) {
       setError(
@@ -55,21 +76,8 @@ export function PasskeyEnrollment({
           }}
         >
           <p className="text-xs text-white/70">
-            {approver}
-            から受け取った登録許可コードを入力してください。登録後は対応端末で本人確認してログインできます。
+            端末で本人確認すると、次回からパスキーでログインできます。
           </p>
-          <Field label="登録許可コード">
-            <Input
-              type="password"
-              value={grant}
-              onChange={(event) => setGrant(event.target.value)}
-              disabled={pending}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={43}
-            />
-          </Field>
           {error ? (
             <p role="alert" className={plainStatusErrorClass}>
               {error}
@@ -84,12 +92,22 @@ export function PasskeyEnrollment({
             type="submit"
             surface="flat"
             className="w-full"
-            disabled={!/^[A-Za-z0-9_-]{43}$/u.test(grant.trim())}
             loading={pending}
             loadingLabel="登録中"
           >
             登録する
           </GhostButton>
+          {accountRegistered && !localRegistered ? (
+            <GhostButton
+              type="button"
+              surface="flat"
+              className="w-full"
+              disabled={pending}
+              onClick={() => void submit(true)}
+            >
+              登録済みのパスキーを確認
+            </GhostButton>
+          ) : null}
         </form>
       </details>
     </Card>

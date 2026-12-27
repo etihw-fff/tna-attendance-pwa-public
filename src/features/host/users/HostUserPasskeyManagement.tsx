@@ -1,9 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { GhostButton } from '../../../components/ui';
 import { HostSensitiveVerificationPanel } from '../HostSensitiveVerificationPanel';
-import { manageUserPasskeys } from '../../../client/api/passkey';
-import type { PasskeyManagementResponse } from '../../../client/api/passkey';
-import { PasskeyGrantResult } from '../../auth/PasskeyGrantResult';
+import { revokeUserPasskeys } from '../../../client/api/passkey';
 
 export function HostUserPasskeyManagement({
   userId,
@@ -14,19 +12,11 @@ export function HostUserPasskeyManagement({
   displayName: string;
   disabled: boolean;
 }) {
-  const [action, setAction] = useState<'issue' | 'revoke' | null>(null);
-  const [grant, setGrant] = useState<PasskeyManagementResponse['grant']>(null);
+  const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
-  const clearGrant = useCallback(() => setGrant(null), []);
   const verify = async () => {
-    if (!action) return;
-    const result = await manageUserPasskeys(userId, action);
-    setGrant(result.grant);
-    setMessage(
-      action === 'revoke'
-        ? 'パスキーとログインセッションを取り消しました。'
-        : '',
-    );
+    await revokeUserPasskeys(userId);
+    setMessage('パスキーとログインセッションを取り消しました。');
   };
   return (
     <details className="mt-3">
@@ -37,50 +27,23 @@ export function HostUserPasskeyManagement({
         <GhostButton
           type="button"
           surface="flat"
-          disabled={disabled || action !== null}
+          disabled={disabled || open}
           onClick={() => {
-            clearGrant();
             setMessage('');
-            setAction('issue');
-          }}
-        >
-          登録許可を発行
-        </GhostButton>
-        <GhostButton
-          type="button"
-          surface="flat"
-          disabled={disabled || action !== null}
-          onClick={() => {
-            clearGrant();
-            setMessage('');
-            setAction('revoke');
+            setOpen(true);
           }}
         >
           すべてのパスキーを取り消す
         </GhostButton>
         <HostSensitiveVerificationPanel
-          open={action !== null}
-          title={
-            displayName +
-            (action === 'revoke'
-              ? ' のパスキーを取り消す'
-              : ' のパスキー登録を許可')
-          }
-          description={
-            action === 'revoke'
-              ? '登録済みパスキー・未使用の登録許可・既存セッションが無効になります。'
-              : '現在のhost PINで本人確認します。'
-          }
-          confirmLabel={
-            action === 'revoke' ? '本人確認して取り消す' : '本人確認して発行'
-          }
-          danger={action === 'revoke'}
+          open={open}
+          title={displayName + ' のパスキーを取り消す'}
+          description="登録済みパスキーと既存セッションが無効になります。"
+          confirmLabel="本人確認して取り消す"
+          danger
           onVerified={verify}
-          onCancel={() => setAction(null)}
+          onCancel={() => setOpen(false)}
         />
-        {grant ? (
-          <PasskeyGrantResult grant={grant} onDismiss={clearGrant} />
-        ) : null}
         {message ? (
           <p role="status" className="text-xs">
             {message}

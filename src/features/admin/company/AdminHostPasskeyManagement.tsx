@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import {
   AdminButton,
   AdminCard,
@@ -8,12 +8,9 @@ import {
 import { adminRequest } from '../../../admin/client';
 import type { AdminCompanyDetail } from '../../../admin/companyContracts';
 import type { AdminSensitiveVerificationValues } from '../../../admin/adminSensitiveVerification';
-import { isPasskeyManagementResponse } from '../../../client/api/passkey';
-import type { PasskeyManagementResponse } from '../../../client/api/passkey';
 import { usePasskeyAvailability } from '../../auth/usePasskeyAvailability';
-import { PasskeyGrantResult } from '../../auth/PasskeyGrantResult';
 
-type Target = { hostId: string; name: string; action: 'issue' | 'revoke' };
+type Target = { hostId: string; name: string };
 
 export function AdminHostPasskeyManagement({
   company,
@@ -25,14 +22,11 @@ export function AdminHostPasskeyManagement({
   const available = usePasskeyAvailability(false);
   const [target, setTarget] = useState<Target | null>(null);
   const [pending, setPending] = useState(false);
-  const [grant, setGrant] = useState<PasskeyManagementResponse['grant']>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const clearGrant = useCallback(() => setGrant(null), []);
   if (!available || company.status !== 'active') return null;
 
   const select = (next: Target) => {
-    clearGrant();
     setError('');
     setMessage('');
     setTarget(next);
@@ -42,26 +36,17 @@ export function AdminHostPasskeyManagement({
     setPending(true);
     setError('');
     try {
-      const response = await adminRequest(
-        '/api/admin/passkeys',
-        {
-          method: 'POST',
-          body: {
-            companyId: company.id,
-            companyGenerationId: company.generationId,
-            hostId: target.hostId,
-            action: target.action,
-            ...values,
-          },
+      await adminRequest('/api/admin/passkeys', {
+        method: 'POST',
+        body: {
+          companyId: company.id,
+          companyGenerationId: company.generationId,
+          hostId: target.hostId,
+          action: 'revoke',
+          ...values,
         },
-        isPasskeyManagementResponse,
-      );
-      setGrant(response.grant);
-      setMessage(
-        target.action === 'revoke'
-          ? 'パスキーとログインセッションを取り消しました。'
-          : target.name + ' の登録許可を発行しました。',
-      );
+      });
+      setMessage('パスキーとログインセッションを取り消しました。');
       setTarget(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '操作に失敗しました');
@@ -81,26 +66,12 @@ export function AdminHostPasskeyManagement({
               {host.displayName} ({host.loginName})
             </p>
             <AdminButton
-              variant="secondary"
-              disabled={disabled || !!target || pending}
-              onClick={() =>
-                select({
-                  hostId: host.id,
-                  name: host.displayName,
-                  action: 'issue',
-                })
-              }
-            >
-              登録許可を発行
-            </AdminButton>
-            <AdminButton
               variant="danger"
               disabled={disabled || !!target || pending}
               onClick={() =>
                 select({
                   hostId: host.id,
                   name: host.displayName,
-                  action: 'revoke',
                 })
               }
             >
@@ -111,27 +82,15 @@ export function AdminHostPasskeyManagement({
       {target ? (
         <AdminSensitiveActionPanel
           open
-          title={
-            target.name +
-            (target.action === 'revoke'
-              ? ' のパスキーを取り消す'
-              : ' のパスキー登録を許可')
-          }
-          description={
-            target.action === 'revoke'
-              ? 'パスキー・未使用の登録許可・既存セッションが無効になります。'
-              : 'AdminパスワードとAuthenticatorコードで本人確認します。'
-          }
+          title={target.name + ' のパスキーを取り消す'}
+          description="パスキーと既存セッションが無効になります。"
           onConfirm={confirm}
           onCancel={() => setTarget(null)}
           loading={pending}
-          danger={target.action === 'revoke'}
+          danger
         />
       ) : null}
       <StatusMessage error={error} message={message} />
-      {grant ? (
-        <PasskeyGrantResult grant={grant} onDismiss={clearGrant} />
-      ) : null}
     </AdminCard>
   );
 }
