@@ -1,0 +1,65 @@
+name: Storybook build verify
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.storybook/**'
+      - 'src/**'
+      - 'app/**'
+      - 'public/**'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'next.config.mjs'
+      - 'postcss.config.mjs'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/storybook-verify.yml'
+  pull_request:
+    paths:
+      - '.storybook/**'
+      - 'src/**'
+      - 'app/**'
+      - 'public/**'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'next.config.mjs'
+      - 'postcss.config.mjs'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/storybook-verify.yml'
+  workflow_dispatch:
+concurrency:
+  group: storybook-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Install dependencies
+        run: npm ci
+      - name: Review dependency lifecycle policy
+        run: npm install-scripts ls
+      - name: Format check
+        run: npm run format:check
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Knip
+        run: npm run knip
+      - name: Build Storybook
+        run: npm run build-storybook

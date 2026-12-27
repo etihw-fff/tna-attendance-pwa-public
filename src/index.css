@@ -1,0 +1,403 @@
+@import 'tailwindcss';
+
+/*
+  Runtime global styles. Some background/viewport rules intentionally mirror
+  the critical inline styles in app/layout.tsx so first paint and hydrated app
+  stay visually identical. Do not remove one side without testing iOS PWA launch.
+*/
+:root {
+  color-scheme: dark;
+  background: #0a0a0a;
+
+  --tna-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Semantic warning, destructive and period-lock success colors. */
+  --tna-warning: #ffd600;
+  --tna-danger: #ff4245;
+  --tna-success-rgb: 42 132 93;
+  --tna-success: rgb(var(--tna-success-rgb));
+
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+html,
+body {
+  width: 100dvw;
+  height: 100lvh;
+  min-height: 100lvh;
+  margin: 0;
+  background: #0a0a0a;
+  font-family:
+    Manrope, 'Zen Kaku Gothic New', 'Noto Sans JP', 'Hiragino Sans', sans-serif;
+  font-feature-settings:
+    'palt' 1,
+    'kern' 1,
+    'tnum' 1;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+input,
+select,
+textarea,
+button {
+  font-family: inherit;
+}
+
+input,
+select,
+textarea {
+  appearance: none;
+  -webkit-appearance: none;
+  caret-color: #fff;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-width: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.notranslate,
+.notranslate *:not(input, textarea, select, option) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.notranslate input,
+.notranslate select,
+.notranslate textarea,
+.notranslate option,
+.notranslate .select-text,
+.notranslate .select-text * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.tna-scrollable {
+  /* The scrolling viewport extends behind the transparent overlay header. */
+  scroll-padding-top: calc(env(safe-area-inset-top) + 6rem);
+  scroll-padding-bottom: calc(3rem + env(safe-area-inset-bottom));
+}
+
+html[data-tna-keyboard='open'] .tna-keyboard-safe {
+  padding-bottom: calc(
+    var(--tna-keyboard-offset, 0px) + env(safe-area-inset-bottom) + 1rem
+  );
+}
+
+html[data-tna-keyboard='open'] .tna-scrollable {
+  scroll-padding-bottom: calc(
+    var(--tna-keyboard-offset, 0px) + 3rem + env(safe-area-inset-bottom)
+  );
+}
+
+/*
+  Safari/iOS lays out date/time/month controls using an internal value box.
+  Give that box an explicit text height instead of inheriting the 48px input
+  line-height, which can visually clip or raise the native value text.
+*/
+.tna-native-date-time {
+  line-height: normal;
+}
+
+.tna-native-date-time::-webkit-date-and-time-value {
+  height: 1.25rem;
+  min-height: 1.25rem;
+  line-height: 1.25rem;
+  text-align: left;
+}
+
+/* Keep browser password/autofill styling consistent with TNA's dark inputs. */
+input:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  box-shadow: 0 0 0 1000px #0a0a0a inset;
+}
+
+@supports selector(input:autofill) {
+  input:autofill {
+    color: #fff;
+    caret-color: #fff;
+    box-shadow: 0 0 0 1000px #0a0a0a inset;
+  }
+}
+
+html[data-tna-keyboard='open'] input,
+html[data-tna-keyboard='open'] textarea,
+html[data-tna-keyboard='open'] select {
+  scroll-margin-bottom: 1.5rem;
+}
+
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  box-shadow: 0 0 0 1000px #0a0a0a inset;
+}
+
+.tna-clipboard-fallback {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The host sheet enters with a fresh CSS animation on every mount.
+   Keeping this separate from the drag and exit transforms prevents skipped slides. */
+@keyframes tna-host-sheet-open {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.tna-host-sheet-enter {
+  animation: tna-host-sheet-open 300ms var(--tna-motion-ease) backwards;
+}
+
+@keyframes tna-host-sheet-close {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+.tna-host-sheet-exit {
+  animation: tna-host-sheet-close 300ms var(--tna-motion-ease) forwards;
+}
+
+@keyframes tna-host-overlay-show {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tna-host-overlay-hide {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.tna-host-sheet-overlay-open {
+  animation: tna-host-overlay-show 200ms both;
+}
+
+.tna-host-backdrop-close {
+  animation: tna-host-overlay-hide 300ms forwards;
+}
+
+/* Show the full white line below the iOS status-bar safe area.
+   Avoid GPU-transformed/clip-path-composited 2px drawing. */
+.tna-network-busy-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -35%;
+  width: 35%;
+  height: 100%;
+  background: #fff;
+  opacity: 1;
+  filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+  clip-path: none;
+  mix-blend-mode: normal;
+}
+
+[data-tna-network-busy-indicator][data-busy='true'] .tna-network-busy-line {
+  animation: tna-busy-slide 0.85s linear infinite;
+}
+
+@keyframes tna-busy-slide {
+  from {
+    left: -35%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+    transition-delay: 0ms;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+  [aria-busy='true'] {
+    animation-duration: 1s;
+  }
+}
+
+/* Semantic colors only. No changes to surface geometry or main accent. */
+.tna-text-warning {
+  color: var(--tna-warning);
+}
+
+.tna-text-danger {
+  color: var(--tna-danger);
+}
+
+/* Both lock states use the exact same green; only the in-progress alpha differs. */
+.tna-lock-fill-progress {
+  background-color: rgb(var(--tna-success-rgb) / 65%);
+}
+
+.tna-lock-fill-confirmed {
+  background-color: var(--tna-success);
+}
+
+.tna-chip-warning {
+  background-color: rgb(255 214 0 / 10%);
+  color: var(--tna-warning);
+}
+
+.tna-notice-warning {
+  background-color: rgb(255 214 0 / 7.5%);
+  color: var(--tna-warning);
+}
+
+/* Editing status only; never change the underlying User card surface. */
+[data-tna-user-pending='true'] {
+  background-color: rgb(255 214 0 / 10%);
+  color: var(--tna-warning);
+}
+
+.tna-action-danger {
+  background-color: var(--tna-danger);
+  color: #000;
+}
+
+.tna-surface-danger {
+  background-color: rgb(255 66 69 / 8%);
+}
+
+.tna-border-danger {
+  border-color: rgb(255 66 69 / 20%);
+}
+
+/*
+ * Full warning surfaces keep the existing geometry and all other colors.
+ * The monthly unfinished metric is yellow even while loading, so no flash.
+ */
+.tna-warning-surface,
+[data-tna-work-incomplete='true'],
+[data-tna-record-incomplete='true'] {
+  background-color: var(--tna-warning);
+  color: #000;
+}
+
+[data-tna-user-incomplete-metric] :is(p, span),
+[data-tna-work-incomplete='true'] p {
+  color: #000;
+}
+
+/* A clear dark status badge against the yellow work-time surface. */
+[data-tna-work-incomplete='true'] [data-tna-user-pending='true'] {
+  background-color: #000;
+  color: var(--tna-warning);
+}
+
+[data-tna-work-incomplete='true'] > div:not(:first-child) {
+  background-color: rgb(0 0 0 / 9%);
+}
+
+/*
+ * On solid-yellow unfinished cards, keep the delete confirmation in the
+ * same yellow/black palette rather than adding an unrelated gray panel.
+ */
+.tna-warning-confirm-panel {
+  background-color: rgb(0 0 0 / 13%);
+}
+
+.tna-warning-confirm-panel > p {
+  color: #000;
+}
+
+.tna-warning-confirm-panel > div > button:first-child {
+  background-color: #000;
+  color: #fff;
+}
+
+/* Warning detail, Host metrics and headers use the same black text. */
+[data-tna-warning-detail='true'] > p,
+[data-tna-host-attendance-record-card][data-tna-record-incomplete] p,
+[data-tna-record-incomplete='true'] > div:first-child p,
+[data-tna-warning-detail='true'] > div:first-of-type p {
+  color: #000;
+}
+
+/*
+ * An alpha-white action on a yellow card composites to yellow, not the neutral
+ * gray seen on normal dark cards. Provide an opaque, brighter neutral for both
+ * User warning-card actions, including their pressed state. Keep icon colors,
+ * button geometry and the separate delete-confirm panel unchanged.
+ */
+[data-tna-user-warning-action='true'] {
+  background-color: #404040;
+}
+
+[data-tna-user-warning-action='true']:active {
+  background-color: #505050;
+}
+
+/* Keep the unfinished badge dark against the solid-yellow warning surface. */
+[data-tna-record-incomplete] > div:first-child span:not(.tna-chip-warning) {
+  background-color: #000;
+  color: #fff;
+}
+
+[data-tna-record-incomplete='true'] .tna-chip-warning {
+  background-color: #000;
+  color: var(--tna-warning);
+}
+
+/* User history labels use the completed-card color behind the yellow surface. */
+[data-tna-user-flat-record-card][data-tna-record-incomplete='true']
+  .tna-chip-warning {
+  background-color: #171717;
+}
+
+/* Host and User unfinished labels share the same opaque dark surface. */
+[data-tna-host-attendance-record-card][data-tna-record-incomplete='true']
+  .tna-chip-warning {
+  background-color: #171717;
+}

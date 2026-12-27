@@ -1,0 +1,9 @@
+.next
+.netlify
+playwright-report
+test-results
+node_modules
+coverage
+package-lock.json
+# Critical-path standalone launcher: preserve hand-optimized inline CSS for first paint.
+public/launch.html

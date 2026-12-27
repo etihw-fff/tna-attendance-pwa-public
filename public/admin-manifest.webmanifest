@@ -1,0 +1,31 @@
+{
+  "id": "/admin",
+  "name": "TNA - admin",
+  "short_name": "TNA Admin",
+  "description": "TNAは勤怠管理用PWAアプリの管理画面です。",
+  "scope": "/admin/",
+  "start_url": "/admin/login",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

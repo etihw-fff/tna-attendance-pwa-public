@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Review dependency lifecycle policy
+        run: npm install-scripts ls
+
+      - name: Install browser engines
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint CSS
+        run: npm run lint:css
+
+      - name: Check unused code and dependencies
+        run: npm run knip
+
+      - name: Lint JavaScript and TypeScript
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: SQL optimistic-lock regression
+        run: node --test test/regression/*.test.mjs
+
+      - name: Run Jest and RTL behavior tests
+        run: npm run test:jest
+
+      - name: Build Next.js
+        run: npm run build
+
+      - name: Run production mobile browser smoke
+        run: npm run test:e2e
+
+      - name: Build Netlify Functions
+        run: npm run build:netlify-functions
+
+      - name: Audit dependencies
+        run: npm run audit:security

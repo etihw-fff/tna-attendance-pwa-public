@@ -1,0 +1,25 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+# Static launcher is served before Next.js dynamic HTML.
+[[headers]]
+  for = "/launch.html"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/launch.js"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/manifest.webmanifest"
+  [headers.values]
+    Cache-Control = "no-store, max-age=0, must-revalidate"
+
+# The standalone client is regenerated during every local build.
+[[headers]]
+  for = "/standalone/*"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
