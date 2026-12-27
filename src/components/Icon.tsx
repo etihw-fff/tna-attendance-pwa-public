@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   LogOut,
   Pencil,
@@ -33,6 +34,7 @@ export type IconName =
   | 'users'
   | 'edit'
   | 'key'
+  | 'fingerprint'
   | 'phone'
   | 'chart'
   | 'chevron-right'
@@ -57,6 +59,7 @@ const iconComponents: Record<IconName, LucideIcon> = {
   users: Users,
   edit: Pencil,
   key: KeyRound,
+  fingerprint: Fingerprint,
   phone: Smartphone,
   chart: ChartColumnIncreasing,
   'chevron-right': ChevronRight,

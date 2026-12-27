@@ -25,6 +25,7 @@ import {
 } from './passkeyChallenge';
 import {
   assertPasskeyAccountActive,
+  assertPasskeyEnrollmentAvailable,
   consumePasskeyAuthentication,
   passkeyUserHandle,
   readPasskeyCredential,
@@ -104,7 +105,7 @@ export const beginPasskeyRegistration = async (
     identity.company_name,
     'company.name',
   );
-  const ids = await readPasskeyCredentialIds(db, account);
+  await assertPasskeyEnrollmentAvailable(db, account);
   const challenge = createPasskeyChallenge(config, {
     purpose: 'registration',
     sessionId: session.id,
@@ -122,7 +123,6 @@ export const beginPasskeyRegistration = async (
     challenge: decode(challenge.challenge),
     timeout: 120_000,
     attestationType: 'none',
-    excludeCredentials: ids.map((id) => ({ id })),
     authenticatorSelection: {
       residentKey: 'required',
       userVerification: 'required',

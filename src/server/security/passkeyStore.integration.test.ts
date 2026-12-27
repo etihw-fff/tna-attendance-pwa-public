@@ -16,6 +16,9 @@ import {
   revokeActorPasskeys,
 } from './passkeyStore';
 import type { PasskeyAccount } from './passkeyStore';
+import { revokeOwnPasskeys } from './passkeyManagement';
+import { requireSession } from './auth';
+import { createSessionRecord } from './session';
 
 const account: PasskeyAccount = {
   companyId: 'company-1',
@@ -150,14 +153,14 @@ test('failed credential insertion rolls back consumption of the challenge', asyn
     const challenge = { ...registrationChallenge, challenge: 'second' };
     await expect(
       write(db, (tx) =>
-        registerPasskeyCredential(tx, account, challenge, credential, now),
+        registerPasskeyCredential(tx, host, challenge, credential, now),
       ),
     ).rejects.toBeDefined();
     await expect(
       write(db, (tx) =>
         registerPasskeyCredential(
           tx,
-          account,
+          host,
           challenge,
           { ...credential, id: 'second' },
           now,
@@ -246,3 +249,101 @@ test('company suspension and generation replacement reject old credentials', asy
     });
   });
 });
+
+test('additional credentials are blocked until the account is reset', async () => {
+  await withDb(async (db) => {
+    await register(db);
+    const challenge = { ...registrationChallenge, challenge: 'new-key' };
+    const second = { ...credential, id: 'second' };
+    const enroll = () =>
+      write(db, (tx) =>
+        registerPasskeyCredential(tx, account, challenge, second, now),
+      );
+    await expect(enroll()).rejects.toMatchObject({
+      code: 'passkey_already_registered',
+    });
+    expect(await readPasskeyCredential(db, credential.id)).not.toBeNull();
+    expect(await readPasskeyCredential(db, second.id)).toBeNull();
+    await write(db, (tx) => revokeActorPasskeys(tx, account));
+    await expect(enroll()).resolves.toBeUndefined();
+    expect(await readPasskeyCredential(db, second.id)).not.toBeNull();
+  });
+});
+
+const seedSession = async (db: DbClient, actor: PasskeyAccount) => {
+  const session = createSessionRecord(actor);
+  await db.execute({
+    sql: `INSERT INTO sessions
+          (id,company_id,actor_type,actor_id,token_hash,csrf_token_hash,expires_at,
+           revoked_at,reauthenticated_at,created_at,last_seen_at)
+          VALUES(?,?,?,?,?,?,?,NULL,NULL,?,?)`,
+    args: [
+      session.id,
+      actor.companyId,
+      actor.actorType,
+      actor.actorId,
+      session.tokenHash,
+      session.csrfTokenHash,
+      session.expiresAt,
+      session.createdAt,
+      session.createdAt,
+    ],
+  });
+  return {
+    method: 'POST',
+    headers: {
+      cookie: 'tna_session=' + session.token,
+      'x-tna-csrf': session.csrfToken,
+    },
+    query: {},
+    body: {},
+  };
+};
+
+test.each([account, host])(
+  'self reset keeps only the current session for $actorType',
+  async (actor) => {
+    await withDb(async (db) => {
+      const other = actor.actorType === 'user' ? host : account;
+      const otherCredential = { ...credential, id: 'other-key' };
+      const current = await seedSession(db, actor);
+      const previous = await seedSession(db, actor);
+      const unrelated = await seedSession(db, other);
+      const snapshot = await requireSession(db, current);
+      const challenge = { ...registrationChallenge, challenge: 'own' };
+      await write(db, async (tx) => {
+        await registerPasskeyCredential(tx, actor, challenge, credential, now);
+        await registerPasskeyCredential(
+          tx,
+          other,
+          registrationChallenge,
+          otherCredential,
+          now,
+        );
+      });
+
+      expect(await revokeOwnPasskeys(db, snapshot)).toEqual([credential.id]);
+      expect(await readPasskeyCredential(db, credential.id)).toBeNull();
+      expect(
+        await readPasskeyCredential(db, otherCredential.id),
+      ).not.toBeNull();
+      await expect(requireSession(db, current)).resolves.toMatchObject({
+        id: snapshot.id,
+      });
+      await expect(requireSession(db, previous)).rejects.toMatchObject({
+        code: 'session_invalid',
+      });
+      await expect(requireSession(db, unrelated)).resolves.toBeDefined();
+      await write(db, (tx) =>
+        registerPasskeyCredential(
+          tx,
+          actor,
+          { ...challenge, challenge: 'replacement' },
+          { ...credential, id: 'replacement' },
+          now,
+        ),
+      );
+      expect(await readPasskeyCredential(db, 'replacement')).not.toBeNull();
+    });
+  },
+);

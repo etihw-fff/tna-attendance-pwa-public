@@ -8,8 +8,6 @@ import {
 import type { SessionActorType } from './session';
 import { hashToken } from './session';
 
-const MAX_CREDENTIALS = 5;
-
 export type PasskeyAccount = {
   companyId: string;
   companyGenerationId: string;
@@ -66,6 +64,19 @@ export const passkeyUserHandle = (account: PasskeyAccount): string =>
     )
     .digest('base64url');
 
+export const assertPasskeyEnrollmentAvailable = async (
+  db: DbExecutor,
+  account: PasskeyAccount,
+): Promise<void> => {
+  if ((await readPasskeyCredentialIds(db, account)).length > 0) {
+    throw new ApiError(
+      409,
+      'パスキーは登録済みです',
+      'passkey_already_registered',
+    );
+  }
+};
+
 // Caller must verify WebAuthn and the current session before this transaction.
 export const registerPasskeyCredential = async (
   tx: DbExecutor,
@@ -76,22 +87,8 @@ export const registerPasskeyCredential = async (
 ): Promise<void> => {
   await assertPasskeyAccountActive(tx, account);
   if (challenge.expiresAt <= now) throw invalidAccount();
-  const count = await tx.execute({
-    sql: `SELECT COUNT(*) AS count FROM passkey_credentials
-          WHERE company_id=? AND company_generation_id=? AND ${actorColumn(account.actorType)}=?`,
-    args: [account.companyId, account.companyGenerationId, account.actorId],
-  });
-  if (
-    readRequiredDbInteger(count.rows[0]?.count, 'passkey count') >=
-    MAX_CREDENTIALS
-  ) {
-    throw new ApiError(
-      409,
-      '登録できるパスキーの上限に達しました',
-      'passkey_limit',
-    );
-  }
   await consumeChallenge(tx, challenge);
+  await assertPasskeyEnrollmentAvailable(tx, account);
   await tx.execute({
     sql: `INSERT INTO passkey_credentials
           (id,company_id,company_generation_id,host_id,user_id,user_handle,public_key,counter,created_at)

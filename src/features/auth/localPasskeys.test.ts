@@ -3,6 +3,7 @@
 import {
   forgetLocalPasskey,
   hasLocalPasskey,
+  hasLocalPasskeyForAccount,
   rememberLocalPasskey,
   subscribeLocalPasskeys,
 } from './localPasskeys';
@@ -27,4 +28,11 @@ test('only successfully remembered credentials enable the local hint', () => {
 test('malformed local storage does not enable passkeys', () => {
   window.localStorage.setItem('tna-local-passkeys-v1', '{invalid');
   expect(hasLocalPasskey()).toBe(false);
+});
+
+test('local hints are matched to the current account credentials', () => {
+  rememberLocalPasskey('first');
+  expect(hasLocalPasskeyForAccount(['first'])).toBe(true);
+  expect(hasLocalPasskeyForAccount(['second'])).toBe(false);
+  expect(hasLocalPasskeyForAccount([])).toBe(false);
 });

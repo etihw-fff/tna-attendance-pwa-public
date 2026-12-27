@@ -18,5 +18,9 @@ export const POST = createApiRoute(async (req, res) => {
     actorType: session.actor_type,
     actorId: session.actor_id,
   });
-  sendJson(res, 200, { ok: true, registered: ids.length > 0 });
+  sendJson(res, 200, {
+    ok: true,
+    registered: ids.length > 0,
+    ...(req.query.details === '1' ? { credentialIds: ids } : {}),
+  });
 });

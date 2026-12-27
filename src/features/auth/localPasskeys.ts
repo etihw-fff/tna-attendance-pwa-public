@@ -24,6 +24,10 @@ const writeIds = (ids: string[]): void => {
 };
 
 export const hasLocalPasskey = (): boolean => readIds().length > 0;
+export const hasLocalPasskeyForAccount = (ids: string[]): boolean => {
+  const localIds = readIds();
+  return ids.some((id) => localIds.includes(id));
+};
 export const rememberLocalPasskey = (id: string): void =>
   writeIds([...new Set([...readIds(), id])]);
 export const forgetLocalPasskey = (id: string): void =>
