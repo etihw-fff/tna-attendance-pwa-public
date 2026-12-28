@@ -14,6 +14,8 @@ import {
   finishPasskeyRegistration,
   beginPasskeyAuthentication,
   finishPasskeyAuthentication,
+  beginPasskeyConfirmation,
+  finishPasskeyConfirmation,
 } from '../src/server/security/passkeyCeremony';
 import {
   manageHostPasskeys,
@@ -25,6 +27,8 @@ import {
   passkeyRegistrationBodySchema,
   passkeyAuthenticationBodySchema,
 } from '../src/server/validation/passkey';
+
+type Authentication = Awaited<ReturnType<typeof beginPasskeyAuthentication>>;
 
 const origin = 'https://attendance.example.test';
 const companyId = 'company-1';
@@ -114,13 +118,7 @@ for (const role of ['user', 'host'] as const) {
           transaction: sqlite.transaction.bind(sqlite),
         });
         const current = await seedSession(db, role);
-        const host = role === 'host' ? current : await seedSession(db, 'host');
         const target = { companyId, companyGenerationId, hostId: 'host-1' };
-        const grant =
-          role === 'user'
-            ? await manageUserPasskeys(db, host.snapshot, 'user-1', 'issue')
-            : await manageHostPasskeys(db, target, 'issue');
-        if (!grant) throw new Error('Registration grant missing');
 
         // Use an intercepted HTTPS origin. The browser makes no external request,
         // and all persistence uses an isolated temporary SQLite database.
@@ -147,7 +145,6 @@ for (const role of ['user', 'host'] as const) {
           db,
           current.req,
           current.snapshot,
-          grant.token,
         );
         const registrationResponse = await page.evaluate(async (options) => {
           const decode = (value: string) =>
@@ -196,6 +193,15 @@ for (const role of ['user', 'host'] as const) {
         );
         const registrationBody =
           passkeyRegistrationBodySchema.parse(registrationResponse);
+        const other = await seedSession(db, role === 'user' ? 'host' : 'user');
+        await expect(
+          finishPasskeyRegistration(
+            db,
+            registrationRequest,
+            other.snapshot,
+            registrationBody,
+          ),
+        ).rejects.toBeDefined();
         await finishPasskeyRegistration(
           db,
           registrationRequest,
@@ -214,49 +220,91 @@ for (const role of ['user', 'host'] as const) {
           (await db.execute('SELECT id FROM passkey_credentials')).rows,
         ).toHaveLength(1);
 
-        const authentication = await beginPasskeyAuthentication(request());
-        const authenticationResponse = await page.evaluate(async (options) => {
-          const decode = (value: string) =>
-            Uint8Array.from(
-              atob(value.replace(/-/g, '+').replace(/_/g, '/')),
-              (c) => c.charCodeAt(0),
-            );
-          const encode = (value: ArrayBuffer) =>
-            btoa(String.fromCharCode(...new Uint8Array(value)))
-              .replace(/\+/g, '-')
-              .replace(/\//g, '_')
-              .replace(/=+$/g, '');
-          const credential = await navigator.credentials.get({
-            publicKey: {
-              challenge: decode(options.challenge),
-              rpId: options.rpId,
-              timeout: options.timeout,
-              userVerification: 'required',
-            },
-          });
-          if (
-            !(credential instanceof PublicKeyCredential) ||
-            !(credential.response instanceof AuthenticatorAssertionResponse)
-          )
-            throw new Error('Authentication failed');
-          return {
-            id: credential.id,
-            rawId: encode(credential.rawId),
-            type: credential.type,
-            response: {
-              clientDataJSON: encode(credential.response.clientDataJSON),
-              authenticatorData: encode(credential.response.authenticatorData),
-              signature: encode(credential.response.signature),
-              userHandle: credential.response.userHandle
-                ? encode(credential.response.userHandle)
-                : undefined,
-            },
-            clientExtensionResults: {},
-          };
-        }, authentication.options);
-        const body = passkeyAuthenticationBodySchema.parse(
-          authenticationResponse,
+        const getAssertion = (options: Authentication['options']) =>
+          page.evaluate(async (options) => {
+            const decode = (value: string) =>
+              Uint8Array.from(
+                atob(value.replace(/-/g, '+').replace(/_/g, '/')),
+                (c) => c.charCodeAt(0),
+              );
+            const encode = (value: ArrayBuffer) =>
+              btoa(String.fromCharCode(...new Uint8Array(value)))
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=+$/g, '');
+            const credential = await navigator.credentials.get({
+              publicKey: {
+                challenge: decode(options.challenge),
+                rpId: options.rpId,
+                timeout: options.timeout,
+                userVerification: 'required',
+              },
+            });
+            if (
+              !(credential instanceof PublicKeyCredential) ||
+              !(credential.response instanceof AuthenticatorAssertionResponse)
+            )
+              throw new Error('Authentication failed');
+            return {
+              id: credential.id,
+              rawId: encode(credential.rawId),
+              type: credential.type,
+              response: {
+                clientDataJSON: encode(credential.response.clientDataJSON),
+                authenticatorData: encode(
+                  credential.response.authenticatorData,
+                ),
+                signature: encode(credential.response.signature),
+                userHandle: credential.response.userHandle
+                  ? encode(credential.response.userHandle)
+                  : undefined,
+              },
+              clientExtensionResults: {},
+            };
+          }, options);
+
+        const confirmation = await beginPasskeyConfirmation(
+          db,
+          current.req,
+          current.snapshot,
         );
+        expect(confirmation.options.allowCredentials).toHaveLength(1);
+        const confirmationBody = passkeyAuthenticationBodySchema.parse(
+          await getAssertion(confirmation.options),
+        );
+        const confirmationRequest = request(
+          current.req.headers.cookie + '; ' + confirmation.cookie.split(';')[0],
+          current.req.headers['x-tna-csrf'],
+        );
+        const sessionsBefore = await db.execute('SELECT id FROM sessions');
+        await expect(
+          finishPasskeyConfirmation(
+            db,
+            confirmationRequest,
+            other.snapshot,
+            confirmationBody,
+          ),
+        ).rejects.toBeDefined();
+        await finishPasskeyConfirmation(
+          db,
+          confirmationRequest,
+          current.snapshot,
+          confirmationBody,
+        );
+        await expect(
+          finishPasskeyConfirmation(
+            db,
+            confirmationRequest,
+            current.snapshot,
+            confirmationBody,
+          ),
+        ).rejects.toBeDefined();
+        const sessionsAfter = await db.execute('SELECT id FROM sessions');
+        expect(sessionsAfter.rows).toHaveLength(sessionsBefore.rows.length);
+
+        const authentication = await beginPasskeyAuthentication(request());
+        const assertion = await getAssertion(authentication.options);
+        const body = passkeyAuthenticationBodySchema.parse(assertion);
         const authRequest = request(authentication.cookie.split(';')[0]);
         const invalidBody = {
           ...body,
@@ -281,14 +329,9 @@ for (const role of ['user', 'host'] as const) {
 
         if (role === 'user') {
           const refreshedHost = await seedSession(db, 'host');
-          await manageUserPasskeys(
-            db,
-            refreshedHost.snapshot,
-            'user-1',
-            'revoke',
-          );
+          await manageUserPasskeys(db, refreshedHost.snapshot, 'user-1');
         } else {
-          await manageHostPasskeys(db, target, 'revoke');
+          await manageHostPasskeys(db, target);
         }
         expect(
           (await db.execute('SELECT id FROM passkey_credentials')).rows,

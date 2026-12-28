@@ -3,7 +3,7 @@ import { AppShell } from '../components/AppShell';
 import { HostBottomSheet } from '../components/HostBottomSheet';
 import { FloatingSheetTrigger } from '../components/FloatingSheetTrigger';
 import { HostBottomNavigation } from '../features/host/HostBottomNavigation';
-import { Header } from '../components/Header';
+import { PasskeyHeader } from '../features/auth/PasskeyHeader';
 import {
   headerActionIconButtonClass,
   plainStatusErrorClass,
@@ -190,7 +190,7 @@ export function HostHome({ host, onLogout, onSessionUpdate }: HostHomeProps) {
 
   return (
     <AppShell>
-      <Header
+      <PasskeyHeader
         title="host"
         subtitle={companyName}
         onLogout={onLogout}

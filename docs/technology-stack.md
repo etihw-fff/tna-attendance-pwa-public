@@ -75,7 +75,7 @@ TNA delegates standard primitives but keeps application-specific security policy
 - Argon2id for new password/PIN hashes.
 - `otplib` for HOTP/TOTP primitives.
 - Node.js `crypto` for secure randomness.
-- SimpleWebAuthn for standard WebAuthn ceremonies; TNA owns registration approval, account binding, challenge consumption and revocation.
+- SimpleWebAuthn for standard WebAuthn ceremonies; TNA owns session-bound enrollment, account binding, challenge consumption and revocation.
 - TNA domain code for authorization, session revocation, company suspension invalidation, OTP replay policy, recovery-code one-time use, rate limiting and security events.
 
 ## Testing responsibility

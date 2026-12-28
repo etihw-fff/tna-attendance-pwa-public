@@ -16,12 +16,6 @@ const credentialBase = {
   }),
 };
 
-export const passkeyGrantBodySchema = z
-  .object({
-    grant: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
-  })
-  .strict();
-
 export const passkeyRegistrationBodySchema = z
   .object({
     ...credentialBase,
@@ -68,7 +62,7 @@ export const passkeyAuthenticationBodySchema = z
 export const hostPasskeyManagementBodySchema = z
   .object({
     userId: z.string().min(1).max(200),
-    action: z.enum(['issue', 'revoke']),
+    action: z.literal('revoke'),
   })
   .strict();
 
@@ -77,7 +71,7 @@ export const adminPasskeyManagementBodySchema = z
     companyId: z.string().min(1).max(200),
     companyGenerationId: z.string().min(1).max(200),
     hostId: z.string().min(1).max(200),
-    action: z.enum(['issue', 'revoke']),
+    action: z.literal('revoke'),
     adminPassword: z.string().min(1).max(256),
     mfaCode: z.string().min(1).max(16),
   })

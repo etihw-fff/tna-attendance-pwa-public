@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { AppShell } from '../../../components/AppShell';
-import { PasskeyEnrollment } from '../../auth/PasskeyEnrollment';
-import { Header } from '../../../components/Header';
+import { PasskeyHeader } from '../../auth/PasskeyHeader';
 import { BackButton } from '../../../components/ui';
 import { mobileScrollableMainClass } from '../../../components/layoutClassNames';
 import { HostBasicSettingsForm } from './HostBasicSettingsForm';
@@ -77,7 +76,7 @@ export function HostSettingsScreen({
 
   return (
     <AppShell>
-      <Header
+      <PasskeyHeader
         title="host"
         subtitle={companyName}
         onLogout={onLogout}
@@ -96,10 +95,6 @@ export function HostSettingsScreen({
             overtimeFeatureEnabled={companyPolicy.overtimeFeatureEnabled}
             onSelect={setSettingsSection}
           />
-        ) : null}
-
-        {settingsSection === 'menu' ? (
-          <PasskeyEnrollment approver="Admin" />
         ) : null}
 
         {settingsSection === 'basic' ? (

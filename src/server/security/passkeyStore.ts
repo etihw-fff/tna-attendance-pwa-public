@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { ApiError } from '../http';
-import { createOpaqueToken } from '../id';
 import type { DbExecutor } from '../db/types';
 import {
   readRequiredDbInteger,
@@ -8,9 +7,6 @@ import {
 } from '../db/rowValues';
 import type { SessionActorType } from './session';
 import { hashToken } from './session';
-
-const GRANT_TTL_MS = 10 * 60 * 1000;
-const MAX_CREDENTIALS = 5;
 
 export type PasskeyAccount = {
   companyId: string;
@@ -41,9 +37,6 @@ const invalidAccount = () =>
     'passkey_account_invalid',
   );
 
-const invalidGrant = () =>
-  new ApiError(403, '登録許可を確認できませんでした', 'passkey_grant_invalid');
-
 export const assertPasskeyAccountActive = async (
   db: DbExecutor,
   account: PasskeyAccount,
@@ -71,94 +64,31 @@ export const passkeyUserHandle = (account: PasskeyAccount): string =>
     )
     .digest('base64url');
 
-// Authorization and a write transaction are the responsibility of the caller.
-export const issuePasskeyGrant = async (
-  tx: DbExecutor,
-  account: PasskeyAccount,
-  now = Date.now(),
-) => {
-  await assertPasskeyAccountActive(tx, account);
-  const token = createOpaqueToken();
-  const expiresAt = now + GRANT_TTL_MS;
-  await tx.execute({
-    sql: `DELETE FROM passkey_registration_grants WHERE ${actorColumn(account.actorType)}=?`,
-    args: [account.actorId],
-  });
-  await tx.execute({
-    sql: `INSERT INTO passkey_registration_grants
-          (grant_hash,company_id,company_generation_id,host_id,user_id,expires_at,created_at)
-          VALUES(?,?,?,?,?,?,?)`,
-    args: [
-      hashToken(token),
-      account.companyId,
-      account.companyGenerationId,
-      ...actorReferences(account),
-      expiresAt,
-      now,
-    ],
-  });
-  return { token, expiresAt };
-};
-
-export const assertPasskeyGrant = async (
+export const assertPasskeyEnrollmentAvailable = async (
   db: DbExecutor,
   account: PasskeyAccount,
-  grantHash: string,
-  now = Date.now(),
 ): Promise<void> => {
-  await assertPasskeyAccountActive(db, account);
-  const result = await db.execute({
-    sql: `SELECT grant_hash FROM passkey_registration_grants
-          WHERE grant_hash=? AND company_id=? AND company_generation_id=?
-            AND ${actorColumn(account.actorType)}=? AND expires_at>?`,
-    args: [
-      grantHash,
-      account.companyId,
-      account.companyGenerationId,
-      account.actorId,
-      now,
-    ],
-  });
-  if (!result.rows[0]) throw invalidGrant();
+  if ((await readPasskeyCredentialIds(db, account)).length > 0) {
+    throw new ApiError(
+      409,
+      'パスキーは登録済みです',
+      'passkey_already_registered',
+    );
+  }
 };
 
 // Caller must verify WebAuthn and the current session before this transaction.
 export const registerPasskeyCredential = async (
   tx: DbExecutor,
   account: PasskeyAccount,
-  grantHash: string,
+  challenge: { challenge: string; expiresAt: number },
   credential: { id: string; publicKey: string; counter: number },
   now = Date.now(),
 ): Promise<void> => {
-  await assertPasskeyGrant(tx, account, grantHash, now);
-  const count = await tx.execute({
-    sql: `SELECT COUNT(*) AS count FROM passkey_credentials
-          WHERE company_id=? AND company_generation_id=? AND ${actorColumn(account.actorType)}=?`,
-    args: [account.companyId, account.companyGenerationId, account.actorId],
-  });
-  if (
-    readRequiredDbInteger(count.rows[0]?.count, 'passkey count') >=
-    MAX_CREDENTIALS
-  ) {
-    throw new ApiError(
-      409,
-      '登録できるパスキーの上限に達しました',
-      'passkey_limit',
-    );
-  }
-  const consumed = await tx.execute({
-    sql: `DELETE FROM passkey_registration_grants
-          WHERE grant_hash=? AND company_id=? AND company_generation_id=?
-            AND ${actorColumn(account.actorType)}=? AND expires_at>?`,
-    args: [
-      grantHash,
-      account.companyId,
-      account.companyGenerationId,
-      account.actorId,
-      now,
-    ],
-  });
-  if (consumed.rowsAffected !== 1) throw invalidGrant();
+  await assertPasskeyAccountActive(tx, account);
+  if (challenge.expiresAt <= now) throw invalidAccount();
+  await consumeChallenge(tx, challenge);
+  await assertPasskeyEnrollmentAvailable(tx, account);
   await tx.execute({
     sql: `INSERT INTO passkey_credentials
           (id,company_id,company_generation_id,host_id,user_id,user_handle,public_key,counter,created_at)
@@ -218,6 +148,23 @@ export const readPasskeyCredential = async (
   };
 };
 
+const consumeChallenge = async (
+  tx: DbExecutor,
+  challenge: { challenge: string; expiresAt: number },
+): Promise<void> => {
+  const consumed = await tx.execute({
+    sql: 'INSERT INTO passkey_consumed_challenges(challenge_hash,expires_at) VALUES(?,?) ON CONFLICT(challenge_hash) DO NOTHING',
+    args: [hashToken(challenge.challenge), challenge.expiresAt],
+  });
+  if (consumed.rowsAffected !== 1) {
+    throw new ApiError(
+      401,
+      '認証をやり直してください',
+      'passkey_challenge_reused',
+    );
+  }
+};
+
 // Must run atomically with creation of the authenticated session.
 export const consumePasskeyAuthentication = async (
   tx: DbExecutor,
@@ -236,17 +183,7 @@ export const consumePasskeyAuthentication = async (
   ) {
     throw invalidAccount();
   }
-  const consumed = await tx.execute({
-    sql: 'INSERT INTO passkey_consumed_challenges(challenge_hash,expires_at) VALUES(?,?) ON CONFLICT(challenge_hash) DO NOTHING',
-    args: [hashToken(challenge.challenge), challenge.expiresAt],
-  });
-  if (consumed.rowsAffected !== 1) {
-    throw new ApiError(
-      401,
-      '認証をやり直してください',
-      'passkey_challenge_reused',
-    );
-  }
+  await consumeChallenge(tx, challenge);
   const updated = await tx.execute({
     sql: `UPDATE passkey_credentials SET counter=?,last_used_at=?
           WHERE id=? AND company_id=? AND company_generation_id=? AND counter=?

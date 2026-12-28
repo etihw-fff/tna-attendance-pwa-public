@@ -5,10 +5,9 @@ import type {
   NormalizedOvertimePolicy,
 } from '../client/api/types';
 import { AppShell } from '../components/AppShell';
-import { PasskeyEnrollment } from '../features/auth/PasskeyEnrollment';
+import { PasskeyHeader } from '../features/auth/PasskeyHeader';
 import { HostBottomSheet } from '../components/HostBottomSheet';
 import { FloatingSheetTrigger } from '../components/FloatingSheetTrigger';
-import { Header } from '../components/Header';
 import { mobileScrollableMainClass } from '../components/layoutClassNames';
 import { UserAttendanceEditor } from '../features/attendance/user/UserAttendanceEditor';
 import { UserAttendanceHistory } from '../features/attendance/user/UserAttendanceHistory';
@@ -103,7 +102,7 @@ export function UserHome({
 
   return (
     <AppShell>
-      <Header
+      <PasskeyHeader
         title={user.name}
         subtitle={companyName}
         onLogout={onLogout}
@@ -117,7 +116,6 @@ export function UserHome({
             onSelectHistoryForEdit: openRecordForEdit,
           }}
         />
-        <PasskeyEnrollment approver="Host" />
       </main>
       <FloatingSheetTrigger
         role="user"

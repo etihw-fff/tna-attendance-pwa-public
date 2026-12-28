@@ -14,10 +14,7 @@ export const POST = createApiRoute(async (req, res) => {
   requirePasskeyOrigin(req);
   const db = getManagementDb();
   const session = await requireHostSession(db, req);
-  const { userId, action } = parseBodyWithSchema(
-    req,
-    hostPasskeyManagementBodySchema,
-  );
-  const grant = await manageUserPasskeys(db, session, userId, action);
-  sendJson(res, 200, { ok: true, grant });
+  const { userId } = parseBodyWithSchema(req, hostPasskeyManagementBodySchema);
+  await manageUserPasskeys(db, session, userId);
+  sendJson(res, 200, { ok: true });
 });

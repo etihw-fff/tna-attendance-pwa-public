@@ -87,14 +87,13 @@ test('creates unique challenges and verifies scope, origin and expiry', () => {
   ).toThrow();
 });
 
-test('registration is bound to session, account and grant', () => {
+test('registration is bound to session and account', () => {
   const scope = {
     purpose: 'registration',
     sessionId: 'session-1',
     companyGenerationId: 'generation-1',
     actorType: 'user',
     actorId: 'user-1',
-    grantHash: 'a'.repeat(64),
   } as const;
   const { envelope } = createPasskeyChallenge(config, scope, 1000);
   expect(

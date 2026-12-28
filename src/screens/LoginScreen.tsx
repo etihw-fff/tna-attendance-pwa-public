@@ -3,6 +3,10 @@ import type { SessionPayload } from '../client/api/types';
 import { loginWithPin } from '../utils/apiClient';
 import { loginWithPasskey } from '../client/api/passkey';
 import { usePasskeyAvailability } from '../features/auth/usePasskeyAvailability';
+import {
+  hasLocalPasskey,
+  subscribeLocalPasskeys,
+} from '../features/auth/localPasskeys';
 import { AppShell } from '../components/AppShell';
 import { LoginPanel } from '../features/auth/LoginPanel';
 import type { LoginFormValues } from '../features/auth/loginForm';
@@ -50,6 +54,11 @@ export function LoginScreen({
   initialError = '',
 }: LoginScreenProps) {
   const passkeyAvailable = usePasskeyAvailability();
+  const passkeyRegistered = useSyncExternalStore(
+    subscribeLocalPasskeys,
+    hasLocalPasskey,
+    () => false,
+  );
   const initialLoginName = useSyncExternalStore(
     subscribeLastLoginName,
     readLastLoginName,
@@ -74,7 +83,9 @@ export function LoginScreen({
         initialLoginName={initialLoginName}
         initialError={initialError}
         onSubmit={submit}
-        onPasskeyLogin={passkeyAvailable ? submitPasskey : undefined}
+        onPasskeyLogin={
+          passkeyAvailable && passkeyRegistered ? submitPasskey : undefined
+        }
       />
     </AppShell>
   );

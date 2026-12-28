@@ -6,20 +6,17 @@ import type { AuthSessionSnapshot } from './auth';
 import { consumeHostSensitiveVerification } from './hostSensitiveVerification';
 import {
   assertPasskeyAccountActive,
-  issuePasskeyGrant,
+  readPasskeyCredentialIds,
   revokeActorPasskeys,
 } from './passkeyStore';
 import type { PasskeyAccount } from './passkeyStore';
 import { writeSecurityEvent } from './securityEvents';
 import { revokeActorSessions } from './session';
 
-type Action = 'issue' | 'revoke';
-
 export const manageUserPasskeys = async (
   db: DbClient,
   session: AuthSessionSnapshot,
   userId: string,
-  action: Action,
 ) =>
   runManagementCompanyWriteTransaction(
     db,
@@ -41,22 +38,17 @@ export const manageUserPasskeys = async (
         actorId: userId,
       };
       await assertPasskeyAccountActive(tx, account);
-      const grant =
-        action === 'issue' ? await issuePasskeyGrant(tx, account) : null;
-      if (action === 'revoke') {
-        await revokeActorPasskeys(tx, account);
-        await revokeActorSessions(tx, account);
-      }
+      await revokeActorPasskeys(tx, account);
+      await revokeActorSessions(tx, account);
       await writeSecurityEvent(tx, {
         companyId: account.companyId,
         companyGenerationId: account.companyGenerationId,
         actorType: 'host',
         actorId: session.actor_id,
-        action: 'auth.passkey.' + action,
+        action: 'auth.passkey.revoke',
         outcome: 'success',
         details: { targetActorType: 'user', targetActorId: userId },
       });
-      return grant;
     },
     { expectedCompanyGenerationId: session.company_generation_id },
   );
@@ -65,7 +57,6 @@ export const manageUserPasskeys = async (
 export const manageHostPasskeys = async (
   db: DbClient,
   target: { companyId: string; companyGenerationId: string; hostId: string },
-  action: Action,
 ) =>
   runManagementCompanyWriteTransaction(
     db,
@@ -78,21 +69,61 @@ export const manageHostPasskeys = async (
         actorId: target.hostId,
       };
       await assertPasskeyAccountActive(tx, account);
-      const grant =
-        action === 'issue' ? await issuePasskeyGrant(tx, account) : null;
-      if (action === 'revoke') {
-        await revokeActorPasskeys(tx, account);
-        await revokeActorSessions(tx, account);
-      }
+      await revokeActorPasskeys(tx, account);
+      await revokeActorSessions(tx, account);
       await writeSecurityEvent(tx, {
         companyId: account.companyId,
         companyGenerationId: account.companyGenerationId,
         actorType: 'admin',
-        action: 'auth.passkey.' + action,
+        action: 'auth.passkey.revoke',
         outcome: 'success',
         details: { targetActorType: 'host', targetActorId: target.hostId },
       });
-      return grant;
     },
     { expectedCompanyGenerationId: target.companyGenerationId },
+  );
+
+// Only the authenticated actor can remove their own credentials.
+export const revokeOwnPasskeys = async (
+  db: DbClient,
+  session: AuthSessionSnapshot,
+): Promise<string[]> =>
+  runManagementCompanyWriteTransaction(
+    db,
+    session.company_id,
+    async (tx) => {
+      await assertActiveSessionActor(tx, session);
+      const account: PasskeyAccount = {
+        companyId: session.company_id,
+        companyGenerationId: session.company_generation_id,
+        actorType: session.actor_type,
+        actorId: session.actor_id,
+      };
+      await assertPasskeyAccountActive(tx, account);
+      const ids = await readPasskeyCredentialIds(tx, account);
+      await revokeActorPasskeys(tx, account);
+      // Keep this session so the actor can register again. Invalidate others.
+      await tx.execute({
+        sql: `UPDATE sessions SET revoked_at=? WHERE company_id=?
+              AND actor_type=? AND actor_id=? AND id<>? AND revoked_at IS NULL`,
+        args: [
+          Date.now(),
+          account.companyId,
+          account.actorType,
+          account.actorId,
+          session.id,
+        ],
+      });
+      await writeSecurityEvent(tx, {
+        companyId: account.companyId,
+        companyGenerationId: account.companyGenerationId,
+        actorType: account.actorType,
+        actorId: account.actorId,
+        action: 'auth.passkey.revoke',
+        outcome: 'success',
+        details: { self: true, credentialCount: ids.length },
+      });
+      return ids;
+    },
+    { expectedCompanyGenerationId: session.company_generation_id },
   );

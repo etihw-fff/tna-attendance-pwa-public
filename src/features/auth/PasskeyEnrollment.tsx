@@ -1,97 +1,217 @@
-import { useRef, useState } from 'react';
-import { registerPasskey } from '../../client/api/passkey';
-import { Field, Input, GhostButton, Card } from '../../components/ui';
+import { useEffect, useRef, useState } from 'react';
+import {
+  confirmExistingPasskey,
+  fetchAccountPasskeyRegistration,
+  registerPasskey,
+  revokeOwnPasskeys,
+} from '../../client/api/passkey';
+import { ClientApiError } from '../../client/api/core';
+import { hasLocalPasskeyForAccount } from './localPasskeys';
+import { DangerButton, GhostButton } from '../../components/ui';
 import {
   plainStatusErrorClass,
   softNoticeClass,
 } from '../../components/layoutClassNames';
-import { usePasskeyAvailability } from './usePasskeyAvailability';
 
-export function PasskeyEnrollment({
-  approver,
-}: {
-  approver: 'Host' | 'Admin';
-}) {
-  const available = usePasskeyAvailability();
-  const [grant, setGrant] = useState('');
+type RegistrationStatus =
+  'loading' | 'unregistered' | 'registered' | 'confirmed' | 'unknown';
+
+type PasskeyEnrollmentProps = {
+  onPendingChange?: (pending: boolean) => void;
+};
+
+export function PasskeyEnrollment({ onPendingChange }: PasskeyEnrollmentProps) {
+  const [status, setStatus] = useState<RegistrationStatus>('loading');
+  const [count, setCount] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const pendingRef = useRef(false);
 
-  if (!available) return null;
+  useEffect(() => {
+    let active = true;
+    void fetchAccountPasskeyRegistration()
+      .then((ids) => {
+        if (!active) return;
+        setCount(ids.length);
+        if (hasLocalPasskeyForAccount(ids)) setStatus('confirmed');
+        else setStatus(ids.length ? 'registered' : 'unregistered');
+      })
+      .catch(() => {
+        if (active) setStatus('unknown');
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
   const submit = async () => {
     if (pendingRef.current) return;
+    if (status !== 'registered' && status !== 'unregistered') return;
+    const confirm = status === 'registered';
     pendingRef.current = true;
     setPending(true);
+    onPendingChange?.(true);
     setError('');
-    setSuccess(false);
+    setNotice('');
     try {
-      await registerPasskey(grant.trim());
-      setGrant('');
-      setSuccess(true);
+      if (confirm) {
+        await confirmExistingPasskey();
+        setNotice('この端末でのパスキー認証に成功しました。');
+      } else {
+        await registerPasskey();
+        setCount(1);
+        setNotice('パスキーを登録しました。');
+      }
+      setStatus('confirmed');
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : '登録できませんでした',
-      );
+      const duplicate =
+        reason instanceof ClientApiError &&
+        reason.code === 'passkey_already_registered';
+      if (!confirm && duplicate) {
+        try {
+          const ids = await fetchAccountPasskeyRegistration();
+          setCount(ids.length);
+          if (hasLocalPasskeyForAccount(ids)) setStatus('confirmed');
+          else setStatus(ids.length ? 'registered' : 'unregistered');
+          if (!ids.length) {
+            setError(
+              '端末のパスキーと登録情報が一致しません。端末の保存状況を確認してください。',
+            );
+          }
+        } catch {
+          setStatus('unknown');
+        }
+      } else {
+        const message = '操作に失敗しました';
+        setError(reason instanceof Error ? reason.message : message);
+      }
     } finally {
       pendingRef.current = false;
       setPending(false);
+      onPendingChange?.(false);
     }
   };
 
+  const remove = async () => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    onPendingChange?.(true);
+    setError('');
+    setNotice('');
+    try {
+      await revokeOwnPasskeys();
+      setCount(0);
+      setStatus('unregistered');
+      setConfirmDelete(false);
+      setNotice('パスキーを削除しました。再登録できます。');
+    } catch (reason) {
+      const message = '削除できませんでした';
+      setError(reason instanceof Error ? reason.message : message);
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+      onPendingChange?.(false);
+    }
+  };
+
+  const confirmed = status === 'confirmed';
+  const registered = status === 'registered';
+
   return (
-    <Card surface="flat" className="mt-4">
-      <details>
-        <summary className="cursor-pointer text-sm font-bold">
-          パスキーを登録
-        </summary>
-        <form
-          className="mt-4 space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <p className="text-xs text-white/70">
-            {approver}
-            から受け取った登録許可コードを入力してください。登録後は対応端末で本人確認してログインできます。
+    <div className="space-y-4">
+      {status === 'loading' ? (
+        <p className="text-xs text-white/70">登録状況を確認中</p>
+      ) : null}
+      {status === 'unknown' ? (
+        <>
+          <p className={plainStatusErrorClass}>
+            登録状況を確認できませんでした。
           </p>
-          <Field label="登録許可コード">
-            <Input
-              type="password"
-              value={grant}
-              onChange={(event) => setGrant(event.target.value)}
-              disabled={pending}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              maxLength={43}
-            />
-          </Field>
-          {error ? (
-            <p role="alert" className={plainStatusErrorClass}>
-              {error}
-            </p>
-          ) : null}
-          {success ? (
-            <p role="status" className={softNoticeClass}>
-              パスキーを登録しました。
-            </p>
-          ) : null}
           <GhostButton
-            type="submit"
             surface="flat"
             className="w-full"
-            disabled={!/^[A-Za-z0-9_-]{43}$/u.test(grant.trim())}
-            loading={pending}
-            loadingLabel="登録中"
+            onClick={() => {
+              setStatus('loading');
+              setNotice('');
+              setAttempt((value) => value + 1);
+            }}
           >
-            登録する
+            再読み込み
           </GhostButton>
-        </form>
-      </details>
-    </Card>
+        </>
+      ) : null}
+      {confirmed || registered ? (
+        <div className="space-y-2">
+          <p className="text-sm font-bold">登録済み（{count}件）</p>
+          {confirmed ? (
+            <p className={softNoticeClass}>パスキーは登録済みです。</p>
+          ) : (
+            <p className="text-xs text-white/70">
+              この端末で使う場合は本人確認してください。
+            </p>
+          )}
+        </div>
+      ) : null}
+      {status === 'unregistered' ? (
+        <p className="text-xs text-white/70">
+          端末で本人確認してパスキーを登録します。
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className={softNoticeClass}>
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className={plainStatusErrorClass}>
+          {error}
+        </p>
+      ) : null}
+      {!confirmDelete && (registered || status === 'unregistered') ? (
+        <GhostButton
+          surface="flat"
+          className="w-full"
+          loading={pending}
+          onClick={() => void submit()}
+        >
+          {registered ? 'この端末で使う' : '登録する'}
+        </GhostButton>
+      ) : null}
+      {registered || confirmed ? (
+        confirmDelete ? (
+          <div className="space-y-3">
+            <p className="text-xs text-white/70">
+              登録済みのパスキーをすべて削除します。再登録するまでPINでログインしてください。
+            </p>
+            <DangerButton loading={pending} onClick={() => void remove()}>
+              削除する
+            </DangerButton>
+            <GhostButton
+              surface="flat"
+              className="w-full"
+              disabled={pending}
+              onClick={() => setConfirmDelete(false)}
+            >
+              キャンセル
+            </GhostButton>
+          </div>
+        ) : (
+          <DangerButton
+            disabled={pending}
+            onClick={() => {
+              setNotice('');
+              setError('');
+              setConfirmDelete(true);
+            }}
+          >
+            パスキーを削除
+          </DangerButton>
+        )
+      ) : null}
+    </div>
   );
 }
